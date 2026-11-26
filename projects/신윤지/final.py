@@ -35,7 +35,7 @@ from torch.utils.data import DataLoader, TensorDataset
 
 # ===== 1. 실험 설정 =====
 # 예측에 사용할 종목과 다운로드할 과거 데이터의 범위
-TICKER = "AAPL"
+TICKER = "NVDA"
 PERIOD = "10y"
 # 입력 한 개에 포함되는 연속 거래일 수: (20일, 특징 6개) 형태가 됨
 SEQUENCE_LENGTH = 20
@@ -137,6 +137,39 @@ df["target_up"] = np.where(
     np.nan,
 )
 
+# 현재 거래량이 최근 20일 평균 거래량의 몇 배인지 계산
+df["volume_ratio_20"] = (
+    df["Volume"] / df["Volume"].rolling(20).mean()
+)
+# NASDAQ 지수 데이터 다운로드
+MARKET_TICKER = "^IXIC"
+
+nasdaq_df = yf.download(
+    MARKET_TICKER,
+    period=PERIOD,
+    interval="1d",
+    auto_adjust=True,
+    progress=False
+)
+
+# MultiIndex 열 처리
+if isinstance(nasdaq_df.columns, pd.MultiIndex):
+    nasdaq_df.columns = nasdaq_df.columns.get_level_values(0)
+
+# 날짜 정렬
+nasdaq_df = nasdaq_df.sort_index()
+
+# NASDAQ 종가 추출
+nasdaq_close = nasdaq_df["Close"]
+
+# NVDA 데이터의 거래일에 맞춰 정렬
+nasdaq_close = nasdaq_close.reindex(df.index)
+
+# NASDAQ 최근 5거래일 수익률
+nasdaq_return_5d = nasdaq_close.pct_change(5)
+df["nasdaq_return_5d"] = nasdaq_return_5d
+
+
 # 실제 모델에 입력되는 6가지 특징
 # 원래 주가 자체가 아니라 수익률/평균 대비 격차/변동성 등 상대적 지표를 사용
 features = [
@@ -146,6 +179,8 @@ features = [
     "ma_gap_20",
     "ma_cross",
     "volatility_20",
+    "volume_ratio_20",
+    "nasdaq_return_5d",
 ]
 
 # 무한대와 결측값(NaN)을 제거해 학습 가능한 날짜만 남김
